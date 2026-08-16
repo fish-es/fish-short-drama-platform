@@ -36,6 +36,7 @@ export default function Home({ loggedIn, onLoginRequired }: HomeProps = {}) {
   const [deployInfo, setDeployInfo] = useState<any>(null)
   const [changelog, setChangelog] = useState<any[]>([])
   const [changelogContent, setChangelogContent] = useState('')
+  const [changelogPass, setChangelogPass] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
   const [projectTab, setProjectTab] = useState<'mine' | 'public' | 'recycle'>('mine')
   const [deletedProjects, setDeletedProjects] = useState<any[]>([])
@@ -65,6 +66,7 @@ export default function Home({ loggedIn, onLoginRequired }: HomeProps = {}) {
   useEffect(() => {
     setApiKeyState(getApiKeys().join('\n'))
     setFeedbackNickname(localStorage.getItem('agnes_username') || '')
+    setChangelogPass(sessionStorage.getItem('changelog_pass') || '')
     projectApi.list().then(setProjects).catch(() => {})
     fetch('/api/feedback').then(r => r.json()).then(setFeedbackList).catch(() => {})
     fetch('/deploy-info.json').then(r => r.ok ? r.json() : null).then(setDeployInfo).catch(() => {})
@@ -170,9 +172,21 @@ export default function Home({ loggedIn, onLoginRequired }: HomeProps = {}) {
     await fetch('/api/feedback', { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey }, body: JSON.stringify({ id }) })
     reloadFeedback()
   }
+  const handleUnlockChangelog = async () => {
+    const pass = await showPrompt('输入更新日志密码后即可发布更新', { title: '填写更新日志' })
+    if (!pass || !pass.trim()) return
+    sessionStorage.setItem('changelog_pass', pass.trim())
+    setChangelogPass(pass.trim())
+  }
   const handleSubmitChangelog = async () => {
     if (!changelogContent.trim()) return
-    try { const res = await fetch('/api/changelog', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey }, body: JSON.stringify({ content: changelogContent }) }); const data = await res.json(); if (res.ok) { setChangelog([data, ...changelog]); setChangelogContent('') } } catch { }
+    try {
+      const res = await fetch('/api/changelog', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey }, body: JSON.stringify({ content: changelogContent, password: changelogPass || undefined }) })
+      const data = await res.json()
+      if (res.ok) { setChangelog([data, ...changelog]); setChangelogContent('') }
+      else if (res.status === 403 && changelogPass) { sessionStorage.removeItem('changelog_pass'); setChangelogPass(''); showAlert(data.error || '密码错误') }
+      else { showAlert(data.error || '发布失败') }
+    } catch { }
   }
   const handleDeleteChangelog = async (id: string) => { try { await fetch('/api/changelog', { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey }, body: JSON.stringify({ id }) }); setChangelog(changelog.filter(c => c.id !== id)) } catch { } }
 
@@ -446,8 +460,10 @@ export default function Home({ loggedIn, onLoginRequired }: HomeProps = {}) {
 
             {/* 更新日志 */}
             <div className="info-card">
-              <h4>更新日志</h4>
-              {isAdmin && (
+              <h4>更新日志
+                {!isAdmin && !changelogPass && <button onClick={handleUnlockChangelog} style={{ marginLeft: 8, color: 'var(--color-accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 11 }}>我要填写</button>}
+              </h4>
+              {(isAdmin || changelogPass) && (
                 <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                   <input className="input-field" style={{ flex: 1, fontSize: 12 }} value={changelogContent} onChange={e => setChangelogContent(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSubmitChangelog()} placeholder="输入更新内容..." />
                   <button className="btn-accent" style={{ fontSize: 11 }} onClick={handleSubmitChangelog} disabled={!changelogContent.trim()}>发布</button>

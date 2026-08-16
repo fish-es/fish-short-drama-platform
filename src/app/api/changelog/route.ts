@@ -8,6 +8,21 @@ import {
 } from '@/services/security.service'
 
 const ADMIN_USER_ID = '90af35f948de349b'
+const CHANGELOG_PASSWORD = process.env.CHANGELOG_PASSWORD || 'fish-changelog-2026'
+
+/** 管理员或持有更新日志密码的用户均可发布（密码正确时无需登录） */
+function requireChangelogWrite(req: NextRequest, password: unknown): void {
+  if (typeof password === 'string' && password.trim()) {
+    if (password.trim() !== CHANGELOG_PASSWORD) throw new RouteError(403, '密码错误')
+    return
+  }
+  requireAdmin(req)
+}
+
+function requireAdmin(req: NextRequest): void {
+  const { userId } = requireAuth(req)
+  if (userId !== ADMIN_USER_ID) throw new RouteError(403, '无权限')
+}
 
 export async function GET() {
   const db = await getDatabase()
@@ -20,10 +35,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { userId } = requireAuth(req)
-    if (userId !== ADMIN_USER_ID) throw new RouteError(403, '无权限')
+    const { content, password } = await req.json()
+    requireChangelogWrite(req, password)
 
-    const { content } = await req.json()
     if (typeof content !== 'string' || !content.trim()) {
       throw new RouteError(400, '内容不能为空')
     }
@@ -45,8 +59,7 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const { userId } = requireAuth(req)
-    if (userId !== ADMIN_USER_ID) throw new RouteError(403, '无权限')
+    requireAdmin(req)
 
     const { id } = await req.json()
     if (typeof id !== 'string') throw new RouteError(400, 'id required')
